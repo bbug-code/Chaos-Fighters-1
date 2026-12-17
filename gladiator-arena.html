@@ -483,6 +483,7 @@ body[data-screen=rumble] #stage:after{background:radial-gradient(ellipse 72% 85%
  <div id="labResult" class="labUI" hidden>
   <small>ROYAL RUMBLE · ACID LABS</small><h2 id="labVerdict"></h2>
   <div id="labRecovery" hidden></div>
+  <p id="labCombo" hidden></p>
   <div><button id="labResume" class="lime">Resume</button><button id="labRestart">Rematch</button>
    <button id="labChange">Change fighters</button><button id="labMenu">Main menu</button></div>
  </div>
@@ -4542,11 +4543,12 @@ let drawingFighter = false,
 // Baking a GLB duplicates every instance, so give it a separate budget.
 // Max and stills use the densest tessellation. Ultra adapts on sustained
 // frame pressure only. All tiers share pose, collision and effect clocks.
-const labBands = [[244,176,110,51],[76,55,36,18],[36,25,17,10]]
-const detailBands = [[672,486,308,158],[172,124,83,44],[44,32,20,12]]
+// Each size band uses twice as many meridians as profile rows.
+const labBands = [[384,288,184,88],[120,88,56,28],[36,25,17,10]]
+const detailBands = [[960,720,480,240],[256,192,128,68],[44,32,20,12]]
 const liveBands=[
-  [[496,360,224,112],[348,246,158,76],[176,116,66,32],[104,73,42,20],[65,46,29,15],detailBands[2]],
-  [[188,136,84,39],[114,80,50,24],[72,51,34,17],[54,38,24,13],[43,29,19,11],labBands[2]]
+  [[768,576,360,180],[480,360,224,112],detailBands[1],[144,104,66,32],[80,56,36,18],detailBands[2]],
+  [[288,216,136,64],[184,136,84,40],labBands[1],[80,56,36,18],[52,38,24,13],labBands[2]]
 ]
 const exportBands = [120, 90, 60, 32]
 const fractureBands = [28, 21, 15, 10]
@@ -4590,26 +4592,76 @@ function profileFor(kind, stacks) {
   profiles.set(key, profile)
   return profile
 }
-// Reuse the lathe vertices for the shadow map. The second index range
-// samples every few meridians and always includes the seam and both poles.
-function addShadowRange(shape, columns, rows) {
-  const step = Math.ceil(rows / 24)
-  const full = shape.index.array
-  const count = 6 * Math.ceil(columns / step) * Math.ceil(rows / step)
-  const indices = new full.constructor(full.length + count)
-  indices.set(full)
-  let offset = full.length
-  for (let i = 0; i < columns; i += step) {
-    const left = i * (rows + 1), right = min(columns, i + step) * (rows + 1)
-    for (let j = 0; j < rows; j += step) {
-      const next = min(rows, j + step)
-      indices.set([left+j, right+j, left+next, right+next, left+next, right+j], offset)
-      offset += 6
+// Balls and muscles share one index buffer per resolution. Each pole
+// needs only one triangle per sector, including in the coarse shadow pass.
+const roundIndices = new Map()
+function fighterSurface(profile, columns) {
+  const rows = profile.length - 1, stride = rows + 1
+  const count = (columns + 1) * stride
+  const shape = new Three.BufferGeometry()
+  shape.parameters = { segments: columns }
+  const position = new Float32Array(count * 3)
+  const normal = new Int16Array(count * 3)
+  const uv = new Uint16Array(count * 2)
+  // Compute the profile normals once and rotate them with the vertices.
+  const normals = profile.map((_, j) => {
+    if (!j || j === rows) return [0, j ? 32767 : -32767]
+    const dy = profile[j+1][0] - profile[j-1][0]
+    const dr = profile[j+1][1] - profile[j-1][1]
+    const scale = 32767 / hypot(dy, dr)
+    return [dy * scale, -dr * scale]
+  })
+  for (let i = 0; i <= columns; i++) {
+    const angle = i === columns ? 0 : tau * i / columns
+    const x = sin(angle), z = cos(angle)
+    for (let j = 0; j <= rows; j++) {
+      const k = i * stride + j, r = profile[j][1]
+      position[3*k] = r*x
+      position[3*k+1] = profile[j][0]
+      position[3*k+2] = r*z
+      normal[3*k] = normals[j][0]*x
+      normal[3*k+1] = normals[j][1]
+      normal[3*k+2] = normals[j][0]*z
+      uv[2*k] = Math.round(65535*i/columns)
+      uv[2*k+1] = Math.round(65535*j/rows)
     }
   }
-  shape.setIndex(new Three.BufferAttribute(indices, 1))
-  shape.setDrawRange(0, full.length)
-  shape.userData.shadowStart = full.length
+  shape.setAttribute('position', new Three.BufferAttribute(position, 3))
+  shape.setAttribute('normal', new Three.BufferAttribute(normal, 3, true))
+  shape.setAttribute('uv', new Three.BufferAttribute(uv, 2, true))
+  const full = 6 * columns * (rows - 1)
+  const step = columns >= 112 ? Math.ceil(rows / 24) : 1
+  const extra = step > 1 ? 6 * Math.ceil(columns / step) * (Math.ceil(rows / step) - 1) : 0
+  if (!roundIndices.has(rows)) {
+    const Index = count > 65535 ? Uint32Array : Uint16Array
+    const indices = new Index(full + extra)
+    let k = 0
+    function appendRange(delta) {
+      for (let i = 0; i < columns; i += delta) {
+        const left = i * stride, right = min(columns, i + delta) * stride
+        for (let j = 0; j < rows; j += delta) {
+          const next = min(rows, j + delta)
+          if (j > 0) {
+            indices[k++] = left+j
+            indices[k++] = right+j
+            indices[k++] = left+next
+          }
+          if (next < rows) {
+            indices[k++] = right+next
+            indices[k++] = left+next
+            indices[k++] = right+j
+          }
+        }
+      }
+    }
+    appendRange(1)
+    if (extra) appendRange(step)
+    roundIndices.set(rows, new Three.BufferAttribute(indices, 1))
+  }
+  shape.setIndex(roundIndices.get(rows))
+  shape.setDrawRange(0, full)
+  if (extra) shape.userData.shadowStart = full
+  return shape
 }
 function lathe(a, b, r, c, profile, w = 1, n = 10, kind = 'rod') {
   if (!(r > 0) || !Number.isFinite(w) || same(a, b)) return
@@ -4648,13 +4700,11 @@ function lathe(a, b, r, c, profile, w = 1, n = 10, kind = 'rod') {
       [0, 0], [0, 0.95], [0.009, 0.973], [0.034, 0.992], [0.075, 1],
       [0.925, 1], [0.966, 0.992], [0.991, 0.973], [1, 0.95], [1, 0]
     ] : profile
-    shape = new Three.LatheGeometry(
+    shape = drawingFighter && round ? fighterSurface(section, n) : new Three.LatheGeometry(
       section.map(([t, k]) => new Three.Vector2(k, t)),
       n
     )
     if (round) shape.userData.kind=kind
-    if (drawingFighter && round && n >= 112 && instanceSurface === addSurface)
-      addShadowRange(shape, n, profile.length - 1)
     parts.set(key, shape)
   }
   const origin = project(a),
@@ -4675,7 +4725,8 @@ function lathe(a, b, r, c, profile, w = 1, n = 10, kind = 'rod') {
     for (let k = 0; k < 3; k++) points[i + k] = origin[k] + q[i] * u[k] + q[i + 1] * axis[k] + q[i + 2] * v[k]
   }
   // Skip zero-area pole triangles when baking a lathe.
-  for (let i = 0; i < idx.length; i += 3) {
+  const end = min(idx.length, shape.drawRange.count)
+  for (let i = 0; i < end; i += 3) {
     const l = idx[i] * 3,
       m = idx[i + 1] * 3,
       h = idx[i + 2] * 3
@@ -4810,11 +4861,12 @@ function arena(floorReady, seats) {
     const side = section ? 1 : -1,
       arch = (x, y, depth = 7.715) => [x, y, side * depth]
     quad(0x372125, arch(-0.84, 0.01), arch(0.84, 0.01), arch(0.84, 1.09), arch(-0.84, 1.09))
-    for (let j = 0; j < 22; j++) {
-      const point = (i, r, d) => arch(r * cos((i * PI) / 22), 1.073 + r * 0.678 * sin((i * PI) / 22), d)
+    const gateSteps = 88
+    for (let j = 0; j < gateSteps; j++) {
+      const point = (i, r, d) => arch(r * cos((i * PI) / gateSteps), 1.073 + r * 0.678 * sin((i * PI) / gateSteps), d)
       tri(0x281928, arch(0, 1.069), point(j, 0.845, 7.715), point(j + 1, 0.845, 7.715))
       quad(
-        j % 2 ? 0xeeb877 : 0xc9915c,
+        Math.floor(j / 4) % 2 ? 0xeeb877 : 0xc9915c,
         point(j, 0.824, 7.608),
         point(j, 0.968, 7.608),
         point(j + 1, 0.968, 7.608),
@@ -4829,7 +4881,7 @@ function arena(floorReady, seats) {
         0.024,
         0.024,
         0x68412b,
-        5
+        20
       )
     }
     for (const dir of sides)
@@ -4857,15 +4909,31 @@ function arena(floorReady, seats) {
       [10, 5.11, 5.28, 0.315],
       [10, 6.32, 6.62, 0.24]
     ]) {
-      rod(ring(r, y, a), ring(r, h, a), w, w, trim, 24)
+      if (h - y < 1) {
+        // Rolled stone lips on the bases and capitals.
+        rod(ring(r, y, a), ring(r, h, a), w, w, trim, 48)
+        continue
+      }
+      const [x, , z] = ring(r, y, a)
+      const flute = (i, height) => {
+        const angle = tau * i / 96
+        const radius = w * (1 - 0.085 * sin(PI * (i % 6) / 6))
+        return [x + radius * sin(angle), height, z - radius * cos(angle)]
+      }
+      for (let k = 0; k < 96; k++) {
+        quad(trim, flute(k,y), flute(k,h), flute(k+1,h), flute(k+1,y))
+        tri(trim, [x,h,z], flute(k+1,h), flute(k,h))
+        tri(trim, [x,y,z], flute(k,y), flute(k+1,y))
+      }
     }
-    for (let j = 0; j < 36; j++) {
-      let top = (k, R, d) => p(0.5 + R * cos((k * PI) / 36), 5.164 + R * 1.69 * sin((k * PI) / 36), d)
+    const archSteps = 108
+    for (let j = 0; j < archSteps; j++) {
+      let top = (k, R, d) => p(0.5 + R * cos((k * PI) / archSteps), 5.164 + R * 1.69 * sin((k * PI) / archSteps), d)
       let l = top(j, 0.506, 10),
         r = top(j + 1, 0.506, 10)
       quad(stone, l, r, [r[0], 6.16, r[2]], [l[0], 6.16, l[2]])
       quad(
-        Math.floor(j / 3) % 2 ? 0xffc784 : 0xecab69,
+        Math.floor(j / 9) % 2 ? 0xffc784 : 0xecab69,
         top(j, 0.506, 9.955),
         top(j + 1, 0.506, 9.955),
         top(j + 1, 0.362, 9.955),
@@ -5477,7 +5545,7 @@ function buildFighter(s, t, k, X, Y, leap, live) {
   }
   // Torso cross sections rotate into the shoulders and taper into the neck.
   const torsoGrid=!charred&&!deforming&&instanceSurface===addSurface?openGrid(0,11,80):null
-  const steps=torsoGrid&&actorBands()[0]>480?18:torsoGrid&&actorBands()[0]>150?11:7
+  const steps=torsoGrid&&actorBands()[0]>700?28:torsoGrid&&actorBands()[0]>400?18:torsoGrid&&actorBands()[0]>150?11:7
   const plates=torsoGrid?{steps,cols:steps*4,grid:openGrid(3,9*(steps+1)-1,steps*4)}:null
   let last
   for (let [x, h, r, b, a] of [
@@ -5984,8 +6052,8 @@ function buildFighter(s, t, k, X, Y, leap, live) {
         // towards the trailing edge and dies at the bones. Share row points.
         const fine = !deforming && detail === 0 && instanceSurface === addSurface
         const density=fine?actorBands()[0]:0
-        const rows=density>500?88:density>300?70:density>195?38:density>110?28:18
-        const cols=density>500?64:density>300?50:density>195?29:density>110?20:12
+        const rows=density>900?144:density>700?112:density>400?88:density>300?70:density>195?48:density>110?28:18
+        const cols=density>900?104:density>700?80:density>400?64:density>300?50:density>195?36:density>110?20:12
         const grid=!deforming&&!charred&&instanceSurface===addSurface?openGrid(1,rows,cols):null
         if(grid)for(let col=0;col<=cols;col++)grid.point(tip,0x821016)
         const bow = sub(m, mix(a, c, 0.5))
@@ -6313,7 +6381,17 @@ const hordeHeavy = [archery,{...archery,damage:23},{...archery,damage:17},{...ar
 const limpPunch = { ...attacks.jab, damage: 5, stun: 0.09, push: 0.62 }
 const cokeToss = { ...attacks.heavy, range: 6.68, end: 0.523 }
 const rangedToss = { ...attacks.heavy, range: 6.68, end: 0.523 }
+// Variants share the fighter's quick strike rig and contact point.
+const comboHelp='Jump with Guard + Heavy. Launch with Quick → Quick → Heavy. In the air, tap Quick → Heavy to slam.'
+const comboMoves = {
+  cross: {wind:.095,end:.17,total:.46,range:4.7,damage:6,stun:.19,push:.7},
+  launch:{wind:.14,end:.22,total:.52,range:4.9,damage:8,stun:.51,push:.45},
+  air:   {wind:.085,end:.17,total:.37,range:4.65,damage:6,stun:.28,push:.6},
+  dive:  {wind:.105,end:.29,total:.59,range:4.8,damage:13,stun:.27,push:5.1}
+}
+const quickKind = kind => kind==='jab'||kind==='tongue'
 function strikeSpec(p, kind) {
+  if(p.attack?.kind===kind && p.attack.variant)return comboMoves[p.attack.variant]
   if (p.hero === HORDE && kind === 'jab') return hordeQuick[p.unit]
   if (p.hero === HORDE && kind === 'heavy') return hordeHeavy[p.unit]
   if (p.hero === 6 && kind === 'jab') return limpPunch
@@ -6472,6 +6550,15 @@ function dashPower(p){
   return p.dash>0?sin(PI*p.dash/DASH_TIME):0
 }
 function queueAction(g,p,k) {
+  const holdingGuard=g.roles ? p.mask&8 : g.held.has(keys[p.i][3])
+  if(k===5 && holdingGuard && !p.attack && !p.stun && !p.y && !p.vy){
+    p.vy=8.4
+    p.guard=false
+    p.queue=null
+    p.dash=p.perfectWindow=p.riposte=0
+    g.noise('jump')
+    return
+  }
   if (k === 3 && !p.attack && !p.stun && !p.guard && !p.guardLock && p.y === 0) {
     p.perfectWindow = 0.125
     p.guardLock = 0.54
@@ -6483,7 +6570,7 @@ function queueAction(g,p,k) {
       g.noise('ui')
       return
     }
-    const follow=p.attack?.connected && ['jab','tongue'].includes(p.attack.kind) && (k===2||k===5)
+    const follow=quickKind(p.attack?.kind) && (k===2||k===4||k===5)
     p.queue = { kind, life: follow ? 0.25 : 0.16 }
   }
 }
@@ -6523,6 +6610,7 @@ function resolveSpace(g) {
   }
 }
 function prepareAttack(g, p, dt, guardHeld) {
+  let variant=null
   for (let name of ['stun', 'hurt', 'parry', 'guardLock', 'perfectWindow', 'deflected', 'lowHit', 'squash', 'cooldown', 'moveTap', 'dash', 'dashLock', 'riposte', 'followThrough'])
     p[name] = Math.max(0, p[name] - dt)
   if (p.attack) {
@@ -6541,27 +6629,36 @@ function prepareAttack(g, p, dt, guardHeld) {
     const spec=strikeSpec(p,p.attack.kind)
     p.attack.age+=dt*(p.attack.counter && p.attack.age<spec.wind?1.26:
       p.attack.connected && p.attack.age>=spec.end && spec.wind<0.2?1.09:1)
-    // A confirmed quick hit can flow into a heavier move halfway through
-    // recovery. A whiff or block still has the full punishable recovery.
-    if(p.attack.connected && ['jab','tongue'].includes(p.attack.kind)
+    const a=p.attack, next=p.queue?.kind
+    if(a.connected && quickKind(a.kind) && !guardHeld && a.age>=spec.wind+.085){
+      if(!a.variant && quickKind(next))variant='cross'
+      if(a.variant==='cross' && next==='heavy')variant='launch'
+      if(a.variant==='launch' && quickKind(next) && p.y>0)variant='air'
+      if((a.variant==='launch'||a.variant==='air') && next==='heavy' && p.y>0)variant='dive'
+    }
+    if(variant || ((!a.variant||a.variant==='cross') && a.connected && quickKind(a.kind)
       && ['wild','heavy'].includes(p.queue?.kind) && !guardHeld
-      && p.attack.age>=spec.end+0.52*(spec.total-spec.end)){
+      && a.age>=spec.end+0.52*(spec.total-spec.end))){
       p.followThrough=0.126
       p.attack=null
     }else if(p.attack.age>=spec.total)p.attack=null
   }
   const free = !p.attack && p.stun <= 0
   const counter=free && p.riposte>0 && (p.queue?.kind==='jab'||p.queue?.kind==='tongue')
-  const guarding = !counter && free && guardHeld && p.y === 0
+  const guarding = !counter && free && guardHeld && p.y === 0 && !p.vy
   if(guarding||p.stun>0)p.dash=0
   if (guarding && !p.guard) g.noise('ui')
   p.guard = guarding
   if (!guarding) p.perfectWindow = 0
   if (p.queue) {
     let special = p.queue.kind === cast[p.hero].attack
-    if (free && !p.guard && (!special || p.cooldown === 0) && (p.queue.kind !== 'heavy' || p.y === 0)) {
+    const airborne=p.y>0||p.vy>0
+    if (free && !p.guard && (!special || p.cooldown === 0) && (!airborne || quickKind(p.queue.kind)||p.queue.kind==='heavy')) {
       let kind = p.queue.kind
-      p.attack = { kind, age: 0, hit: false, counter }
+      if(airborne)variant=kind==='heavy'?'dive':'air'
+      if(variant)kind=p.hero===3?'tongue':'jab'
+      if(variant==='dive')p.vy=-6.5
+      p.attack = { kind, variant, age: 0, hit: false, counter }
       p.riposte=p.dash=0
       if(counter){
         g.cue='Riposte!';g.cueT=0.39
@@ -6594,6 +6691,10 @@ function simulatePlayer(g, p, dt) {
   }
   p.push = approach(p.push, 0, 14 * dt)
   p.x += dx * dt
+  stepAltitude(g,p,dt)
+  p.block = approach(p.block, p.guard || p.parry > 0 ? 1 : 0, dt * 14)
+}
+function stepAltitude(g,p,dt){
   const air = p.y > 0
   p.vy -= 22.1 * dt
   p.y += p.vy * dt
@@ -6602,10 +6703,9 @@ function simulatePlayer(g, p, dt) {
     if (air) {
       g.noise('land')
       p.squash = 0.118
-      eventFX(g, 'dust', p.x, 0.025, p.s, 1.2)
+      g.fx.push({type:'dust',x:p.x,z:p.z??0,y:.025,s:p.s,strength:1.2,age:0})
     }
   }
-  p.block = approach(p.block, p.guard || p.parry > 0 ? 1 : 0, dt * 14)
 }
 // Gameplay, hit particles and animation share one heavy-attack trajectory.
 function heavyLift(p) {
@@ -6646,7 +6746,7 @@ function strike(attacker, target) {
     return { attacker, target, a, spec, guarded: target.guard, x, y, z }
   }
   if (a.age < spec.wind || a.age > spec.end || gap > spec.range) return null
-  if (dy > (low ? 0.72 : 1.03) || dy < -1.02) return null
+  if (dy > (low ? 0.72 : a.variant==='dive' ? 1.44 : 1.03) || dy < -1.02) return null
   return {
     attacker,
     target,
@@ -6710,7 +6810,16 @@ function applyHit(g, hit) {
     }
     target.stun = spec.stun
     target.attack = null
-    if (target.y > 0) target.vy = Math.max(2.8, target.vy * 0.24)
+    if(a.variant==='launch' && target.hp>0 && target.y===0){
+      attacker.vy=target.vy=8.4
+      g.cue='Launch!';g.cueT=.37
+      g.noise('jump')
+    }else if(a.variant==='dive'){
+      target.vy=-12
+      g.cue='Slam!';g.cueT=.4
+    }else if(target.y>0 && a.variant==='air'){
+      target.vy=attacker.vy
+    }
   }
   // A low hit folds the torso. A high hit throws the chin up. Let
   // the legs take the load even when a guard absorbs most of the force.
@@ -8178,7 +8287,8 @@ function poseOf(g, p, clock = g.t) {
   const swing = p.motion.swing * (1 - p.block) * (1 - extension)*splitWeight
   const parry=sin(PI*min(1,p.parry/0.189)),follow=p.followThrough/0.126
   const snap=thrust && a.counter ? 1:0
-  const coil = (heavy ? 0.72 : 1) * shoulder - 0.54 * rebound
+  const coil = (heavy ? 0.72 : a?.variant==='cross' ? -1.25 : 1) * shoulder - 0.54 * rebound
+  const tilt=a?.variant==='dive' ? .42*extension : a?.variant==='launch' ? -.28*extension : 0
   const pivot = (0.417+0.174*snap)*coil - 0.171*p.motion.kick - .43*p.motion.turnHit +
     0.103*swing+.105*p.motion.ribs*splitWeight*(1-extension)*(1-p.block) +
     0.218*p.motion.turn-0.134*parry+0.099*follow
@@ -8202,7 +8312,7 @@ function poseOf(g, p, clock = g.t) {
     war: g.war,
     incoming: p.hero === HORDE && other.attack ? attackMotion(other.attack, strikeSpec(other, other.attack.kind)).extension : 0,
     trail: p.motion.trail,
-    lean: lean + dash*0.214*weight + 0.056*follow - 0.121*parry - 0.18 * rebound - 0.093 * windup - recoil + 0.16 * weight + 0.057 * (weight - lag) + 0.124*p.motion.bank - 0.36 * p.motion.kick,
+    lean: lean + tilt + dash*0.214*weight + 0.056*follow - 0.121*parry - 0.18 * rebound - 0.093 * windup - recoil + 0.16 * weight + 0.057 * (weight - lag) + 0.124*p.motion.bank - 0.36 * p.motion.kick,
     blink: max(flinch * 0.96, beat((clock + p.i * 0.737 + p.hero * 0.451) % 4, 2.88, 0.106)),
     lag,
     weight,
@@ -8217,7 +8327,7 @@ function poseOf(g, p, clock = g.t) {
       0.068 * p.motion.kick + p.motion.neck - 0.038 * swing +
       .66*p.motion.focus*(1-flinch) - .087*p.motion.guardSet - .073*windup,
     crouch:
-      0.127 * rebound + 0.214*dash + 0.086*parry + 0.073*follow + 0.047*Math.abs(side) +
+      .22*min(1,p.y) + 0.127 * rebound + 0.214*dash + 0.086*parry + 0.073*follow + 0.047*Math.abs(side) +
       0.057 * sin(PI * recovery) +
       0.13 * wild +
       launch * 0.24 +
@@ -8447,6 +8557,7 @@ function tickRumble(r,dt=STEP) {
     p.x+=(p.vx+p.kx+impulse*p.dashX)*dt;p.z+=(p.vz+p.kz+impulse*p.dashZ)*dt
     const drag=max(0,1-14*dt/max(0.001,hypot(p.kx,p.kz)))
     p.kx*=drag;p.kz*=drag
+    stepAltitude(r,p,dt)
     p.block=approach(p.block,p.guard||p.parry>0?1:0,dt*14)
   }
   spaceRumble(alive)
@@ -21956,7 +22067,7 @@ function hud() {
     label($('smallTitle'), g.paused ? 'Gladiator Arena' : end ? 'Champion of the arena' : g.cue)
     label($('verdict'), title)
     const score = war ? 'Survivors   ' + war.survivors.join('   —   ') : names[g.roster[0]] + '  ' + g.score[0] + '   —   ' + g.score[1] + '  ' + names[g.roster[1]]
-    label($('summary'), between ? score + '  ·  Next round in ' + Math.ceil(g.wait) : score)
+    label($('summary'), g.paused && !g.war && g.phase==='fight' ? comboHelp : between ? score + '  ·  Next round in ' + Math.ceil(g.wait) : score)
     $('choose').hidden = between
     $('newMatch').hidden = !g.paused
     $('resume').hidden = between
@@ -23500,6 +23611,8 @@ function labHUD(){
   label($('labCue'),r.cue)
   label($('labAlive'),r.fighters.filter(p=>p.hp>0).length+' standing')
   if(over||r.paused)label($('labVerdict'),r.paused?'Paused':r.winner<0?'Draw':'P'+(r.winner+1)+' · '+cast[r.roster[r.winner]].name+' wins')
+  $('labCombo').hidden=!r.paused||r.phase!=='fight'
+  $('labCombo').textContent=comboHelp
   r.fighters.forEach((p,i)=>{
     const bar=$('labBar').children[i]
     const off=r.roles[i]==='off',bot=r.roles[i]==='cpu'

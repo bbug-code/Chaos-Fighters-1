@@ -73,6 +73,9 @@ For phone-only matches, click inside the game on the computer once to enable bro
 
 ## Combat and targeting
 
+- **Jump** by holding Guard and tapping Heavy. Release Guard and steer in midair. Tap Quick for an aerial strike or Heavy to dive. In Regular Battle use S + G or ↓ + K. In Rumble use E + G or O + K.
+- **Launch and slam** with Quick → Quick → Heavy → Quick → Heavy. Tap each button as the last hit lands. The first three hits lift both fighters, then the air strike sets up a downward slam. Blocked or missed strikes lose the early follow-up. Try F F G F G or J J K J K, or use the same moves on a phone. Pause for a reminder.
+
 - **Dash** by tapping a direction twice within a quarter of a second. The phone pad and keyboard both support it. Rumble also supports diagonal dashes. Guard or start an attack to brake. The dash recharges in 0.63 seconds and leaves you vulnerable to hits.
 - **Chain attacks** by pressing Heavy or Wild as a quick hit lands. A clean hit shortens recovery. A block or miss leaves the full recovery window. The hit counter tracks consecutive hits on the same opponent.
 - **Perfect guard** by pressing Guard within 125 ms of an incoming regular strike. The guard arcs turn gold. Press Quick during the next quarter second for a faster counter, even while holding Guard. Holding Guard reduces damage from regular and special attacks. A perfect guard has a 540 ms cooldown.

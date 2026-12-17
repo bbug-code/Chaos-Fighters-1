@@ -36,6 +36,49 @@ function advance(g, steps) {
   for (let i = 0; i < steps; i++) tick(g)
 }
 
+test('double quick launches into air quick and slam in both modes',()=>{
+  for(const rumble of [false,true]){
+    const g=rumble?newRumble():duel(0,0,200)
+    if(rumble){
+      g.roles=['human','human','off','off']
+      resetRumble(g)
+    }
+    const [p,q]=g.fighters
+    p.x=-1.9;q.x=1.9
+    const step=()=>rumble?tickRumble(g):tick(g)
+    let count=0
+    for(const k of [4,4,5,4,5]){
+      if(rumble){
+        rumbleInput(g,0,1<<k)
+        rumbleInput(g,0,0)
+      }else{
+        keyDown(g,keys[0][k])
+        g.held.delete(keys[0][k])
+      }
+      count++
+      for(let n=0;n<90 && p.hitCount<count;n++)step()
+      assert.equal(p.hitCount,count,'step '+count+' rumble '+rumble)
+      if(count===4)assert.ok(p.y>0 && q.y>0)
+    }
+    assert.ok(q.vy<0)
+    for(let n=0;n<120;n++)step()
+    assert.equal(p.y+q.y,0)
+  }
+})
+
+test('guard plus heavy jumps once, clears guard and lands a dive',()=>{
+  const g=duel(0,3,200),[p,q]=g.fighters
+  keyDown(g,keys[0][3])
+  keyDown(g,keys[0][5])
+  g.held.clear()
+  advance(g,40)
+  assert.ok(p.y>1 && !p.guard)
+  keyDown(g,keys[0][5])
+  advance(g,45)
+  assert.equal(q.hp,187)
+  assert.equal(p.y,0)
+})
+
 test('all fighters have distinct attack, reaction, special and finisher sounds with finite envelopes', () => {
   // Record the actual synth calls, including nested accents, without audio hardware.
   const events = []
