@@ -1,0 +1,23 @@
+.phoneButton{font:650 clamp(10px,.85vw,14px)/1.15 -apple-system,BlinkMacSystemFont,sans-serif;display:inline-flex;align-items:center;gap:5px;color:#ffe2a1;background:linear-gradient(#3e3030,#211920);box-shadow:0 2px 3px #09050999;border:1px solid #92663f;border-radius:6px;padding:5px 9px;white-space:nowrap}
+.phoneButton:hover{border-color:#fdd59a}
+.phoneButton svg{width:15px;height:15px}
+.phoneButton[data-online=yes]{color:#a0f5ce;background:#11312b;border-color:#367b69}
+.phoneButton[data-online=lost]{color:#ff9175;border-color:#d65e42}
+header.finishing .phoneButton{display:none}
+#controllerPairing{--accent:#ff9166;position:fixed;inset:0;padding:26px 26px 23px;margin:auto;width:min(395px,94vw);max-height:94dvh;overflow:auto;border:1px solid #b27b47;border-radius:16px;background:radial-gradient(ellipse at top,#422528,transparent 66%),linear-gradient(#211920,#151217);color:#fff2d7;box-shadow:0 20px 65px #100808bc,inset 0 0 0 5px #251e207d;text-align:center}
+#controllerPairing[data-p="1"]{--accent:#62e5ce;background:radial-gradient(ellipse at top,#16403f,transparent 66%),linear-gradient(#211920,#151217)}
+#controllerPairing::backdrop{background:#0b0a10ba;backdrop-filter:blur(6px)}
+#controllerPairing .pairPlayer{font-size:11px;letter-spacing:.13em;font-weight:800;text-transform:uppercase;color:var(--accent);margin:5px 14px 16px}
+#controllerPairing h2{color:#ffefc8;font:bold 26px/1.1 Georgia,serif;text-transform:none;letter-spacing:0}
+#controllerPairing p{margin:12px auto;font-size:14px;line-height:1.4}
+#controllerPairing img{background:white;display:block;max-width:100%;margin:16px auto 0;box-shadow:0 0 0 3px #d9b170;border-radius:5px}
+#controllerPairing .pairTime{color:var(--accent);font-variant-numeric:tabular-nums;font-weight:bold}
+.pairFallback{border-top:1px solid #88634b66;padding-top:12px;color:#dbc5ae;font-size:13px;line-height:1.6}
+.pairFallback strong{display:block;color:#fff1d3;font-size:15px;user-select:text}
+.pairPIN{display:block;font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:.13em;color:#ffd68b;user-select:text}
+.pairClose{position:absolute;right:9px;top:6px;font-size:26px;background:transparent;color:#f2d399}
+#controllerPairing button:not(.pairClose){margin:10px auto 0;width:100%}
+@media(max-width:1050px){.phoneButton{padding:4px;gap:2px}.identity .wins{gap:4px}}
+@media(max-width:850px){.phoneButton span{display:none}.phoneButton:after{content:'+'}.phoneButton[data-online=yes]:after{content:'✓'}.phoneButton[data-online=lost]:after{content:'!'}}
+@media(max-width:490px){.phoneButton{padding:3px 1px}.phoneButton svg{width:12px}.identity .wins{display:none}.identity select{max-width:18vw}}
+@media(max-height:535px) and (orientation:landscape){#controllerPairing{width:min(600px,94vw);padding:14px 24px}#controllerPairing .scan{display:grid;grid-template-columns:1fr 1fr;column-gap:20px;align-items:center}#controllerPairing img{width:min(200px,53dvh);height:auto;grid-row:1/3;margin:5px auto}#controllerPairing .pairPlayer{margin:2px 14px 8px}#controllerPairing p{margin:7px 0}}

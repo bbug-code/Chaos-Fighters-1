@@ -1,0 +1,50 @@
+GLADIATOR ARENA  |  WINDOWS
+
+1. Use Extract All on Gladiator-Arena-Windows.zip. Keep all the files together.
+2. Right-click Install-GladiatorArena.ps1 and choose Run with PowerShell.
+   On Windows 11 this may be under Show more options.
+3. The installer checks the files and starts the game. For later sessions,
+   use Gladiator Arena on the Desktop or Start menu. Keep the game console
+   open while playing. Press Ctrl+C there to stop the server.
+
+If Windows blocks a download, check that you trust the package and verify
+its SHA-256 against the separate checksum file. If available, use Properties
+> Unblock on the trusted ZIP before extracting again. Follow managed-device
+policies on a work or school PC. Setup never changes execution policy.
+
+To see all messages, open PowerShell in the extracted folder and run
+  .\Install-GladiatorArena.ps1
+
+If a separate matching installer and ZIP are in the same folder, the same
+command also works without extraction. For a renamed ZIP, use
+  .\Install-GladiatorArena.ps1 -PackagePath 'D:\Games\My Arena.zip'
+
+Options
+  -VerifyOnly    Check the full package without installing anything.
+  -Offline       Prevent setup from downloading a missing browser.
+  -NoLaunch      Install without opening the game.
+
+Requirements
+  Windows 10 or 11 x64 or ARM64 with Windows PowerShell 5.1 or PowerShell 7.
+  A current Edge, Chrome or Firefox with WebGL 2 and graphics acceleration.
+  Allow 180 MB for the installed game in addition to the ZIP and extraction.
+  Both Node.js runtimes and all game libraries are included. Setup installs
+  only the matching runtime. It leaves system Node.js, npm and PATH alone.
+  If no supported browser is detected, setup requests per-user Firefox via
+  WinGet. That step needs internet access. If WinGet is unavailable, install
+  a supported browser and run setup again.
+
+Phone controllers
+  Connect the computer and phones to the same trusted private network.
+  If Windows Firewall asks, allow the game's Node.js on Private networks
+  only. Setup makes no firewall changes. Use Add controller or + Phone on
+  the game screen and scan the QR code. No network is needed for keyboard
+  play. See Game\README.md for all controls and connection troubleshooting.
+
+Updates and removal
+  Stop the game console before rerunning setup. A replaced copy is retained
+  under Previous-* in %LOCALAPPDATA%\Programs\Gladiator Arena. You can
+  remove the previous copy after confirming the new one works.
+  To uninstall, stop the game, remove its Desktop and Start menu shortcuts
+  and delete %LOCALAPPDATA%\Programs\Gladiator Arena. A separately installed
+  browser stays available.
